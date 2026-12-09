@@ -1,0 +1,7 @@
+.DS_Store
+__pycache__/
+*.pyc
+# scan output never belongs in this repo
+repo-scan-reports/
+.repo-scan/
+tests/out/

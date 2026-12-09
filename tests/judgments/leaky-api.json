@@ -1,0 +1,14 @@
+{
+  "rules": "gstack 1.58.1.0",
+  "checks": {
+    "AJ1": {"result": "fail", "evidence": [{"file": "src/server.js", "line": 38, "note": "admin user list needs a login but no admin role"}], "why": "Any logged-in user can read every user's email and orders.", "fix": "Add a server-side requireRole('admin') guard to admin routes."},
+    "AJ2": {"result": "fail", "evidence": [{"file": "src/server.js", "line": 7, "note": "signing secret hard-coded in source"}, {"file": "src/server.js", "line": 32, "note": "verify called without a fixed algorithm list"}], "why": "Anyone with the code can mint valid tokens.", "fix": "Load a long random secret from env and pass algorithms: ['HS256'] to verify."},
+    "SJ1": {"result": "partial", "evidence": [{"file": "src/server.js", "line": 1, "note": "routes, SQL and auth in one file"}], "why": "Small app, but nothing is separated yet.", "fix": "Split into routes, middleware and a db module."},
+    "EJ1": {"result": "fail", "evidence": [{"file": "src/server.js", "line": 61, "note": "outbound call with no timeout and its failure swallowed"}], "why": "Failures of the sync call vanish.", "fix": "Set a timeout, log the failure and return an error state."},
+    "TJ1": {"result": "n/a", "evidence": [], "why": "No tests."},
+    "DJ1": {"result": "pass", "evidence": [], "why": "No list scans in loops beyond the N+1 already counted by D1."},
+    "DJ2": {"result": "n/a", "evidence": [], "why": "No multi-step writes."},
+    "XJ1": {"result": "fail", "evidence": [{"file": "src/server.js", "line": 17, "note": "login body used without validation"}], "why": "Request bodies go straight into queries.", "fix": "Validate bodies with zod or Joi."},
+    "YJ1": {"result": "pass", "evidence": [], "why": "No heavy inline work."}
+  }
+}

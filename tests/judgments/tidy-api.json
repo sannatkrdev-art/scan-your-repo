@@ -1,0 +1,14 @@
+{
+  "rules": "gstack 1.58.1.0",
+  "checks": {
+    "AJ1": {"result": "pass", "evidence": [{"file": "src/routes/admin.js", "line": 7, "note": "requireAuth and requireRole('admin') on the route"}], "why": "Write and admin routes are guarded."},
+    "AJ2": {"result": "pass", "evidence": [{"file": "src/routes/auth.js", "line": 18, "note": "15 min HS256 access token, secret from config"}], "why": "Short tokens, fixed algorithm, secret from env."},
+    "SJ1": {"result": "pass", "evidence": [{"file": "src/routes/admin.js", "line": 1, "note": "routes, middleware, db and config split"}], "why": "Clear layers."},
+    "EJ1": {"result": "pass", "evidence": [{"file": "src/server.js", "line": 24, "note": "outbound call with timeout, errors passed to the central handler"}], "why": "Failures are surfaced."},
+    "TJ1": {"result": "partial", "evidence": [{"file": "test/admin.test.js", "line": 6, "note": "only checks the status is not 500"}], "why": "Auth tests are real; the admin test is shallow.", "fix": "Assert the page size and the returned shape."},
+    "DJ1": {"result": "pass", "evidence": [{"file": "src/routes/admin.js", "line": 15, "note": "orders grouped with a Map"}], "why": "Map lookups."},
+    "DJ2": {"result": "pass", "evidence": [{"file": "src/routes/auth.js", "line": 45, "note": "token_version bumped atomically in SQL"}], "why": "Atomic update."},
+    "XJ1": {"result": "pass", "evidence": [{"file": "src/routes/auth.js", "line": 13, "note": "zod schema for the login body"}], "why": "Body validated."},
+    "YJ1": {"result": "pass", "evidence": [], "why": "No heavy inline work."}
+  }
+}
