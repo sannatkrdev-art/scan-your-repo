@@ -16,7 +16,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rubric import AREAS, BY_ID, CAPS, CHECKS, CROSS, JUDGMENT_SHARE, VALUE  # noqa: E402
+from rubric import AREAS, BY_ID, CAPS, CHECKS, CROSS, JUDGMENT_SHARE, NO_PARTIAL, VALUE, problem_title  # noqa: E402
 
 CREDIT = "Built on gstack by Garry Tan, MIT"
 DISCLAIMER = ("This is repo-scan's reading of the code: a first check, not a security audit and "
@@ -76,6 +76,9 @@ def merge_judgment(checks, judg):
             res, detail = "unknown", "invalid answer"
         elif res in ("partial", "fail") and not evid:
             res, detail = "unknown", "no file:line evidence given, so not counted"
+        elif res == "partial" and c["id"] in NO_PARTIAL:
+            res = "fail"
+            detail = (detail + " " if detail else "") + "(rubric: any open write route is a fail)"
         out[c["id"]] = {"result": res, "evidence": evid, "detail": detail,
                         "fix": clean(a.get("fix", ""), 220), "evidence_total": len(evid)}
     return out
@@ -172,7 +175,8 @@ def main():
         if not evid and c["kind"] == "det":
             evid = [{"file": "whole repo", "line": 0, "note": r.get("detail") or c["title"]}]
         findings.append({
-            "id": c["id"], "area": c["area"], "title": c["title"], "result": r["result"], "kind": c["kind"],
+            "id": c["id"], "area": c["area"], "check": c["title"], "result": r["result"], "kind": c["kind"],
+            "title": problem_title(c["id"], r["result"], max(1, r.get("evidence_total", len(evid))), r.get("detail", ""), evid),
             "why": c["why"], "fix": r.get("fix") or c["fix"], "detail": r.get("detail", ""),
             "evidence": evid, "evidence_total": max(1, r.get("evidence_total", len(evid))),
             "impact": round(impact, 2),
@@ -200,7 +204,9 @@ def main():
         "caps": caps_applied, "judgment_run": judgment_run,
         "gstack": {"found": gs.get("found"), "version": gs.get("version"), "mode": gs.get("mode", "reduced")},
         "top_fixes": top, "findings": findings,
-        "checks": {k: dict(v, title=BY_ID[k]["title"], area=BY_ID[k]["area"], kind=BY_ID[k]["kind"], weight=BY_ID[k]["weight"])
+        "checks": {k: dict(v, title=(problem_title(k, v["result"], v.get("evidence_total", 0), v.get("detail", ""), v.get("evidence"))
+                                     if v["result"] in ("fail", "partial") else BY_ID[k]["title"]),
+                           check=BY_ID[k]["title"], area=BY_ID[k]["area"], kind=BY_ID[k]["kind"], weight=BY_ID[k]["weight"])
                    for k, v in results.items()},
         "credit": CREDIT, "disclaimer": DISCLAIMER,
     }
@@ -305,7 +311,8 @@ def markdown(o):
             if r["area"] != key:
                 continue
             tag = "judgment" if r["kind"] == "judg" else "scan"
-            line = "- `%s` %s: **%s** (%s, weight %d)" % (cid, r["title"], r["result"], tag, r["weight"])
+            name = r["title"] if r["title"] == r["check"] else "%s (check: %s)" % (r["title"], r["check"])
+            line = "- `%s` %s: **%s** (%s, weight %d)" % (cid, name, r["result"], tag, r["weight"])
             if r.get("detail"):
                 line += ". " + r["detail"]
             m.append(line)

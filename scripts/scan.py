@@ -763,7 +763,10 @@ def scan(root):
               "phpunit/phpunit", "junit-jupiter", "junit", "minitest") or re.search(r"\[tool\.pytest", pyproj)
               or exists(r"(^|/)(pytest\.ini|conftest\.py|phpunit\.xml(\.dist)?|\.rspec|jest\.config\.\w+|vitest\.config\.\w+)$")
               or (primary == "go" and tests))
-    R.set("T2", "pass" if runner else "fail", [])
+    if not tests:
+        R.set("T2", "n/a", detail="no test files (T1 counts that); a runner alone proves nothing")
+    else:
+        R.set("T2", "pass" if runner else "fail", [])
 
     ci = exists(r"^(\.github/workflows/[^/]+\.ya?ml|\.gitlab-ci\.yml|\.circleci/config\.yml|azure-pipelines\.yml|Jenkinsfile|"
                 r"bitbucket-pipelines\.yml|\.travis\.yml|\.buildkite/.*\.ya?ml|\.drone\.yml)$")

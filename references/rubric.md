@@ -22,8 +22,11 @@ This is the fixed rubric. `scripts/rubric.py` holds the same table in code and
    - a high-confidence secret in code (known key format or private key): Security at most 4.0, Auth at most 5.0;
    - roles not checked on the server (A9 fail): Security at most 5.0;
    - SQL built from formatted strings (D6 fail): Security at most 5.0.
-7. Labels: 8-10 strong, 6-7.9 solid base, 4-5.9 needs work, under 4 critical gaps.
-8. Top 5 fixes: each failing or partial check gets `impact = weight x (1 - value)`, times 1.5 for `sec`
+7. Titles: a passing check shows its positive name ("Tokens expire"); a failing or partial one shows
+   a problem title with the count from its evidence ("3 tokens never expire"). Both are fixed in
+   `scripts/rubric.py` (`PROBLEM`).
+8. Labels: 8-10 strong, 6-7.9 solid base, 4-5.9 needs work, under 4 critical gaps.
+9. Top 5 fixes: each failing or partial check gets `impact = weight x (1 - value)`, times 1.5 for `sec`
    checks (times 2 more for a high-confidence secret). The best finding of each area is taken first, then
    the list is filled by impact. Only findings with a file:line make the list.
 
@@ -80,7 +83,7 @@ Scalability is read from code. repo-scan never estimates users or requests per s
 | id | check | kind | weight | tags | how it is detected and scored |
 |---|---|---|---|---|---|
 | T1 | Tests exist | scan | 3 | - | Test files / source files: 15%+ pass, any tests partial, none fail. |
-| T2 | Test runner configured | scan | 1 | - | Pass if a real test command or runner config exists. |
+| T2 | Test runner configured | scan | 1 | - | Only when test files exist (otherwise n/a, T1 already counts it): pass if a real test command or runner config exists. |
 | T3 | CI pipeline exists | scan | 2 | - | Pass if a CI config exists (GitHub Actions, GitLab, CircleCI, Azure, Jenkins, Bitbucket, Travis, Buildkite, Drone). |
 | T4 | CI runs the tests | scan | 2 | - | If CI exists: pass if it runs a test command. N/A without CI (T3 already counts it). |
 | T5 | Auth is tested | scan | 1 | sec | If auth code and tests exist: pass if any test mentions auth, login, token, 401 or 403. |
@@ -143,7 +146,7 @@ checks, models, config and the main entry point.
 
 | id | question | pass | partial | fail |
 |---|---|---|---|---|
-| AJ1 | Do routes that change data or expose admin/user data require auth on the server? | every such route has an auth dependency/middleware, or is meant to be public (login, signup, health, signed webhook) | some but not all such routes unprotected (1-2) | every write route unprotected, 3+ unprotected, or any admin route unprotected |
+| AJ1 | Do routes that change data or expose admin/user data require auth on the server? | every such route has an auth dependency/middleware, or is meant to be public (login, signup, health, signed webhook) | never (any open write route is a fail) | any write or admin route reachable without a server-side auth check |
 | AJ2 | Is token/session handling sound? (secret from env and long, fixed algorithm, httpOnly+secure cookies or short bearer tokens, no tokens in URLs or logs) | all hold | one weak point | secret guessable, tokens in URLs/logs, or algorithm not fixed |
 | SJ1 | Are module boundaries clear? (thin handlers, logic in services, data access in one layer) | clear layers | some handlers hold logic or SQL | handlers, logic and DB code mixed throughout |
 | EJ1 | When external calls and background work fail, is it handled? (timeout set, failure logged and surfaced as a clear state, retries where safe) | every external call on the main path has a timeout and its failure is logged and surfaced | most do; some calls lack a timeout or swallow the failure | most calls lack timeouts, or failures are swallowed on the main path |

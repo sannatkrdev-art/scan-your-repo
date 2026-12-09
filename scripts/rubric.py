@@ -21,6 +21,9 @@ VALUE = {"pass": 1.0, "partial": 0.5, "fail": 0.0, "unknown": 0.5}
 # Judgment can move a score by at most this share of 10 points.
 JUDGMENT_SHARE = 0.30
 
+# Judgment checks that have no "partial": a partial answer is scored as fail.
+NO_PARTIAL = {"AJ1"}  # any write route without server-side auth is a fail
+
 # Hard caps (applied after the weighted score). id -> list of (score, max, why)
 CAPS = {
     "A7_high": [("security", 4.0), ("auth", 5.0)],
@@ -210,3 +213,57 @@ CHECKS = [
 ]
 
 BY_ID = {c["id"]: c for c in CHECKS}
+
+# Problem-phrased titles, used whenever a check fails or is partial (the positive
+# title above is used for passes). {n} = number of evidence items, {s} = plural s,
+# {d} = first number in the check's detail, {lines} = size of the largest file.
+PROBLEM = {
+    "A1": "No auth on {n} write route{s}", "A2": "{n} token{s} never expire",
+    "A3": "{n} token{s} accepted without verification", "A4": "No refresh-token flow",
+    "A5": "Logout cannot revoke tokens", "A6": "Passwords not hashed safely",
+    "A7": "{n} secret{s} found in code", "A8": ".env file not kept out of git",
+    "A9": "Roles not checked on the server", "A10": "Login has no rate limit",
+    "AJ1": "Write routes open without auth", "AJ2": "Weak token handling",
+    "S1": "{n} code files at the repo root", "S2": "Env vars read in {n} places",
+    "S3": "Env vars not documented", "S4": "{n} files over 500 lines, largest {lines}",
+    "S5": "{n} duplicate or leftover file{s}", "S6": "No linter configured",
+    "S7": "No type checking", "S8": "README has no run steps",
+    "SJ1": "Logic, routes and data code mixed",
+    "E1": "{n} error{s} swallowed silently", "E2": "No real logger",
+    "E3": "{d} print-style logs", "E4": "No error tracking",
+    "E5": "No central error handler", "E6": "No crash handlers in Node",
+    "E7": "Errors leak internals in {n} response{s}", "EJ1": "Failures not handled well",
+    "T1": "No tests found", "T2": "No test runner configured", "T3": "No CI pipeline",
+    "T4": "CI does not run the tests", "T5": "Auth has no tests",
+    "T6": "Dependencies not locked", "TJ1": "Tests check little real behaviour",
+    "D1": "{n} database call{s} inside loops", "D2": "{n} looked-up column{s} without an index",
+    "D3": "{n} list quer{ies} without a limit", "D4": "Connections opened per request",
+    "D5": "Schema or migrations missing", "D6": "SQL built from strings in {n} place{s}",
+    "DJ1": "Slow lookups in loops", "DJ2": "Unsafe multi-step writes",
+    "X1": "CORS allows any origin", "X2": "No security headers",
+    "X3": "{n} risky eval or shell call{s}", "X4": "Debug mode on in code",
+    "XJ1": "Input not validated", "Y1": "{n} blocking call{s} in async code",
+    "Y2": "In-memory state in the web process", "Y3": "{n} outbound call{s} without a timeout",
+    "YJ1": "Long work runs inside requests",
+}
+PROBLEM_SINGLE = {"S4": "One file is {lines} lines", "T1": "No tests found"}
+PROBLEM_PARTIAL = {"T1": "Only {d} test files", "A8": ".env file not git-ignored"}
+
+
+def problem_title(cid, result, evidence_total, detail, evidence):
+    import re
+    n = max(1, int(evidence_total or 0))
+    tpl = PROBLEM_PARTIAL.get(cid) if result == "partial" and cid in PROBLEM_PARTIAL else PROBLEM[cid]
+    if n == 1 and cid in PROBLEM_SINGLE and result != "partial":
+        tpl = PROBLEM_SINGLE[cid]
+    m = re.search(r"\d[\d,]*", detail or "")
+    d = m.group(0) if m else str(n)
+    lines = ""
+    for e in evidence or []:
+        m2 = re.match(r"(\d+) lines", e.get("note", ""))
+        if m2:
+            lines = "{:,}".format(int(m2.group(1)))
+            break
+    if "{d}" in tpl and d.isdigit():
+        d = "{:,}".format(int(d))
+    return tpl.format(n=n, s="" if n == 1 else "s", d=d, lines=lines or "?", ies="y" if n == 1 else "ies")

@@ -50,6 +50,19 @@ def main():
     if not (tidy["overall"] - leaky["overall"] >= 4):
         fails.append("tidy-api should score clearly higher than leaky-api")
 
+    # T2 must not pass without test files
+    if leaky["checks"]["T2"]["result"] == "pass":
+        fails.append("T2 passed with zero test files")
+    # AJ1: a partial answer is scored as fail
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import score
+    m = score.merge_judgment({}, {"checks": {"AJ1": {"result": "partial", "evidence": [{"file": "a.py", "line": 1}]}}})
+    if m["AJ1"]["result"] != "fail":
+        fails.append("AJ1 partial should be scored as fail")
+    # titles: failing checks use the problem title
+    if leaky["checks"]["T3"]["title"] != "No CI pipeline" or tidy["checks"]["T3"]["title"] != "CI pipeline exists":
+        fails.append("problem/positive titles not applied")
+
     doc = open(os.path.join(ROOT, "references/rubric.md")).read()
     for c in CHECKS:
         m = re.search(r"^\| %s \| [^|]+ \| (scan|judgment) \| (\d+) \|" % re.escape(c["id"]), doc, re.M)
