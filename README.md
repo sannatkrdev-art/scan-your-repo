@@ -39,7 +39,7 @@ git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git ~/.cl
 Then install repo-scan:
 
 ```bash
-git clone <this repo> ~/.claude/skills/repo-scan
+git clone https://github.com/sannatkrdev-art/scan-your-repo.git ~/.claude/skills/repo-scan
 ```
 
 Without gstack the skill still runs, with a visible "gstack not found: reduced scan" note: the scan
