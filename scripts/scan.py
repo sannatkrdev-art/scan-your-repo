@@ -39,13 +39,16 @@ CODE_EXT = {
     ".kt": "java", ".php": "php", ".rb": "rb", ".cs": "java",
 }
 CLIENT_EXT = {".jsx", ".tsx", ".vue", ".svelte"}
-CLIENT_DIRS = {"client", "frontend", "web", "public", "static", "components",
+CLIENT_DIRS = {"client", "frontend", "web", "public", "static", "components", "assets",
                "ui", "views", "pages", "www", "src-client"}
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "e2e", "fixtures",
              "__mocks__", "testdata", "cypress", "playwright"}
 SCRIPT_DIRS = {"scripts", "script", "bin", "tools", "seed", "seeds", "seeders",
                "migrations", "migrate", "versions", "alembic", "examples", "docs"}
 MAX_BYTES = 1_000_000
+BLOCK_COMMENT = re.compile(r"(?<![\w\"'`*/\\])/\*.*?\*/", re.S)
+TEMPLATE_EXT = (".html", ".htm", ".ejs", ".hbs", ".handlebars", ".pug", ".jinja", ".jinja2", ".j2", ".erb", ".blade.php", ".njk", ".twig")
+USER_INPUT = r"req\.(query|body|params)|request\.(args|form|values|GET|POST|query_params|json)|params\[:|\$_(GET|POST|REQUEST)"
 
 # ----------------------------------------------------------------------------
 # file inventory
@@ -88,6 +91,8 @@ def walk(root):
                     text = fh.read()
             except OSError:
                 continue
+            if CODE_EXT[ext] in ("js", "java", "go", "php") and "/*" in text:
+                text = BLOCK_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
             lines = text.split("\n")
             if lines and max((len(l) for l in lines[:20]), default=0) > 2000:
                 continue  # minified / generated
@@ -98,7 +103,8 @@ def walk(root):
             lowparts = [p.lower() for p in f.parts[:-1]]
             api_path = "/api/" in ("/" + rel + "/") or "server" in lowparts
             f.is_client = (not api_path) and (ext in CLIENT_EXT or any(p in CLIENT_DIRS for p in lowparts))
-            f.is_script = any(p in SCRIPT_DIRS for p in lowparts)
+            f.is_script = any(p in SCRIPT_DIRS for p in lowparts) or bool(re.match(
+                r"(gruntfile|gulpfile|webpack|rollup|vite|babel|jest|karma|vitest|eslint|prettier|tailwind|postcss|next)\b.*\.(c|m)?[jt]s$", fn, re.I))
             f.is_server = not f.is_test and not f.is_client
             files.append(f)
     return files, envfiles, allnames
@@ -241,6 +247,7 @@ def scan_secrets(root, files, allnames):
     findings = []  # (file, line, kind, high)
     targets = [f for f in files if not f.is_test]
     # also config-ish non-code files
+    keyfiles = [n for n in allnames if re.search(r"\.(pem|key|p8)$", n) and not any(p.lower() in TEST_DIRS for p in n.split("/")[:-1])]
     extra = [n for n in allnames if re.search(r"\.(ya?ml|json|toml|ini|cfg|conf|properties|xml|tf|sh)$", n)
              and not re.search(r"(package-lock|yarn\.lock|pnpm-lock|composer\.lock|\.lock$|tsconfig)", n)
              and not any(p.lower() in TEST_DIRS for p in n.split("/")[:-1])]
@@ -285,6 +292,9 @@ def scan_secrets(root, files, allnames):
     for rel in extra:
         for i, line in enumerate(read_text(root, rel).split("\n")):
             check_line(rel, i, line)
+    for rel in keyfiles:  # committed key files: only real key formats
+        for i, line in enumerate(read_text(root, rel, 20000).split("\n")[:5]):
+            check_line(rel, i, line, known_only=True)
     for rel in examples:  # committed example env files: only real key formats
         for i, line in enumerate(read_text(root, rel).split("\n")):
             check_line(rel, i, line, known_only=True)
@@ -423,9 +433,10 @@ def scan(root):
     verify_hits = grep(srv, r"jwt\.verify\(|jwtVerify\(|jwt\.decode\(|verify_jwt|jwt\.Parse|Jwts\.parser|JWT::decode|JWT\.decode|"
                             r"OAuth2PasswordBearer|HTTPBearer|APIKeyHeader|get_current_user|authenticate\(|"
                             r"Authorization|x-api-key|api_key_header|verifyIdToken|getAuth\(|currentUser\(")
-    pw_hash_rx = (r"\bbcrypt|argon2|scrypt|pbkdf2|passlib|password_hash\(|make_password|check_password|"
-                  r"BCryptPasswordEncoder|has_secure_password|Hash::make|generate_password_hash|check_password_hash|"
-                  r"CryptContext|PasswordHasher")
+    pw_hash_rx = (r"bcrypt\w*\.(hash|hashSync|compare|compareSync|genSalt\w*|hashpw|checkpw)\(|\bhashpw\(|\bcheckpw\(|argon2\w*\.(hash|verify)\(|"
+                  r"\bscrypt(Sync)?\(|pbkdf2(Sync|_hmac)?\(|password_hash\(|password_verify\(|make_password\(|check_password\(|set_password\(|"
+                  r"BCryptPasswordEncoder|Argon2PasswordEncoder|has_secure_password|Hash::make|Hash::check|generate_password_hash\(|check_password_hash\(|"
+                  r"(pwd|password|pass)_?(context|ctx|hasher)\.(hash|verify)\(|CryptContext\(|PasswordHasher\(|bcrypt\.GenerateFromPassword|bcrypt\.CompareHashAndPassword")
     pw_hash = grep(srv, pw_hash_rx)
     auth_present = bool(signs or session_auth or ext_auth or verify_hits or pw_hash or jwt_libs)
     issues_tokens = bool(signs) or session_auth
@@ -439,7 +450,7 @@ def scan(root):
                   r"permission_classes|IsAuthenticated|@PreAuthorize|@Secured|auth:sanctum|middleware\(\s*\[?[\"']auth|verifyToken|verify_token|"
                   r"jwt\.verify|jwtVerify|jwt\.decode\(|clerkMiddleware|withAuth|getServerSession|authMiddleware|auth_required|token_required|"
                   r"@jwt_required|current_user|getAuth\(|verifyIdToken|authenticate_request|check_api_key|verify_signature|hmac\.compare_digest|"
-                  r"timingSafeEqual|request\.headers\.get\([\"'](authorization|x-api-key|x-[\w-]*(secret|token|key))")
+                  r"timingSafeEqual|isLoggedIn|ensureLoggedIn|ensureAuthenticated|requireLogin|loginRequired|isAuthenticated|request\.headers\.get\([\"'](authorization|x-api-key|x-[\w-]*(secret|token|key))")
     inbound = [(f, i) for f, i in grep(srv, inbound_rx, re.I) if not re.search(r"headers\s*[=:]\s*\{", f.lines[i])]
     if write_routes:
         R.set("A1", "pass" if inbound else "fail",
@@ -448,6 +459,29 @@ def scan(root):
               "%d write route(s); %s" % (len(write_routes), "auth checks found" if inbound else "no inbound auth found"))
     else:
         R.set("A1", "n/a", detail="no write routes found")
+
+    # A11 cookie sessions: renewed at login, secure cookie
+    if dep(man, "express-session", "cookie-session"):
+        blocks = grep(srv, r"\b(session|cookieSession)\(\s*\{")
+        flags_ok, ev11 = True, []
+        for f, i in blocks:
+            a, b = brace_block(f, i, 30)
+            blk = "\n".join(f.lines[a:b + 1])
+            if not re.search(r"\bsecure\s*:", blk) or re.search(r"httpOnly\s*:\s*false", blk):
+                flags_ok = False
+                ev11.append(ev(f, i, "session cookie without secure flag (or httpOnly off)"))
+        regen = grep(srv, r"\.regenerate\(", limit=1)
+        if not regen:
+            first = login[0] if (login := grep(srv, r"[\"'`]/(login|signin)[\"'`]|handleLoginRequest|def\s+login\b", re.I)) else (blocks[0] if blocks else None)
+            if first:
+                ev11.append(ev(first[0], first[1], "session id not renewed at login (no regenerate)"))
+        if not blocks and not regen and not ev11:
+            R.set("A11", "unknown", detail="cookie sessions used; settings not found")
+        else:
+            bad = (not flags_ok) + (not regen)
+            R.set("A11", ["pass", "partial", "fail"][bad], ev11 or [ev(*regen[0], "session renewed at login")] if regen else ev11)
+    else:
+        R.set("A11", "n/a", detail="no cookie session library")
 
     # A2 expiry
     if signs:
@@ -517,7 +551,7 @@ def scan(root):
     if weak:
         R.set("A6", "fail", weak)
     elif pw_hash:
-        R.set("A6", "pass", [ev(*pw_hash[0], "password hashing library")])
+        R.set("A6", "pass", [ev(*pw_hash[0], "password hashed with a slow hash")])
     elif pw_fields:
         R.set("A6", "fail", [ev(*pw_fields[0], "password stored or checked; no hashing library found")])
     else:
@@ -562,6 +596,7 @@ def scan(root):
     llm_role = re.compile(r"[\"']role[\"']\s*:\s*[\"']?(user|system|assistant|model|tool|developer|function)|role\s*=\s*[\"'](user|system|assistant|model|tool)[\"']|"
                           r"[\"']content[\"']|\.role\s*(==|===)\s*[\"'](user|system|assistant|model|tool)[\"']|message|messages|msg\b|chat", re.I)
     any_roles = [(f, i) for f, i in grep(code, role_words, where=lambda f: not f.is_test) if not llm_role.search(f.lines[i])]
+    any_roles.sort(key=lambda x: (x[0].is_script or bool(re.search(r"artifact|seed|fixture|reset|migrat", x[0].rel, re.I)), not x[0].is_server))
     if any_roles:
         check_rx = (r"(role|roles|isAdmin|is_admin|is_superuser|is_staff)\b[^=\n]{0,40}(===|==|!==|!=|\bin\b|\.includes\(|\bnot\b)|"
                     r"(===|==)\s*[\"'](admin|superuser|owner|moderator)[\"']|hasRole|requireRole|checkRole|require_role|"
@@ -1032,10 +1067,12 @@ def scan(root):
         inj = grep(srv, r"`[^`]*\b" + sqlkw + r"[^`]*\$\{|\"\s*" + sqlkw + r"[^\"]*\"\s*\+\s*\w|'\s*" + sqlkw + r"[^']*'\s*\+\s*\w|f[\"']\s*" + sqlkw + r"[^\"']*\{|"
                    r"[\"']" + sqlkw + r"[^\"']*[\"']\s*\.format\(|[\"']" + sqlkw + r"[^\"']*%s[^\"']*[\"']\s*%\s*[\w(]|Sprintf\(\s*\"" + sqlkw +
                    r"|\$(queryRawUnsafe|executeRawUnsafe)\(|text\(\s*f[\"']|\"" + sqlkw + r"[^\"]*\$[a-zA-Z_]\w*|where\(\s*\"[^\"]*#\{", re.I)
+        inj += [(f, i) for f, i in grep(srv, r"\$where") if re.search(r"\$\{|[\"'`]\s*\+|\+\s*[\"'`]|\.format\(|f[\"']", f.lines[i])]
         if mongo_only and not inj:
-            R.set("D6", "n/a", detail="no SQL database")
+            R.set("D6", "pass", detail="no $where built from strings")
         else:
-            R.set("D6", "fail" if inj else "pass", [ev(f, i, "SQL built from a formatted string") for f, i in inj], "%d formatted SQL string(s)" % len(inj))
+            R.set("D6", "fail" if inj else "pass", [ev(f, i, "NoSQL $where built from a string" if "$where" in f.lines[i] else "SQL built from a formatted string") for f, i in inj],
+                  "%d query string(s) built from input" % len(inj))
     else:
         for cid in ("D1", "D2", "D3", "D4", "D5", "D6"):
             R.set(cid, "n/a", detail="no database found")
@@ -1048,8 +1085,8 @@ def scan(root):
         cred = grep(srv, r"credentials\s*:\s*true|allow_credentials\s*=\s*True|CORS_ALLOW_CREDENTIALS\s*=\s*True|AllowCredentials\s*:\s*true|supports_credentials\s*=\s*True", limit=1)
         R.set("X1", ("fail" if cred else "partial") if wild else "pass",
               [ev(f, i, "CORS allows any origin" + (" with credentials" if cred else "")) for f, i in wild])
-        hd = dep(man, "helmet", "@fastify/helmet", "koa-helmet", "flask-talisman", "secure", "django", "spring-boot-starter-security", "rails", "hono") \
-            or grep(srv, r"X-Content-Type-Options|Strict-Transport-Security|SecurityMiddleware|helmet\(|secureHeaders", limit=1)
+        hd = dep(man, "flask-talisman", "secure", "django", "spring-boot-starter-security", "rails") \
+            or grep(srv, r"X-Content-Type-Options|Strict-Transport-Security|SecurityMiddleware|helmet\(|helmet\.\w+\(|secureHeaders\(|Talisman\(", limit=1)
         html = exists(r"\.(html|ejs|hbs|pug|jinja2?|erb|blade\.php)$")
         R.set("X2", "pass" if hd else ("fail" if html else "partial"), [], "" if hd else ("serves HTML" if html else "API only: lower impact"))
         dbg = grep(srv, r"^\s*DEBUG\s*=\s*True\b|app\.run\(.*debug\s*=\s*True|FastAPI\(.*debug\s*=\s*True|app\.debug\s*=\s*True|APP_DEBUG\s*=\s*true")
@@ -1061,8 +1098,55 @@ def scan(root):
                       r"pickle\.loads?\(|yaml\.load\((?!.*Loader\s*=\s*yaml\.(Safe|Base)Loader)|marshal\.loads|\bshell_exec\(|\bpassthru\(|"
                       r"exec\.Command\(\s*\"(sh|bash)\"\s*,\s*\"-c\"|Runtime\.getRuntime\(\)\.exec|(?<![\w.])exec\(\s*[a-z_]\w*\s*\)")
     risky = [(f, i) for f, i in risky if not re.search(r"\.exec\(\)|regex|RegExp|re\.compile|\.exec\(\s*\w+\s*\)\s*;?\s*$", f.lines[i]) or "child_process" in f.lines[i]]
+    risky.sort(key=lambda x: x[0].is_script)
     R.set("X3", "pass" if not risky else ("partial" if len(risky) <= 2 else "fail"),
           [ev(f, i, "eval / shell / unsafe deserialise call (check if outside input reaches it)") for f, i in risky])
+
+    # X5 output escaping in templates
+    tpl_files = [n for n in allnames if n.endswith(TEMPLATE_EXT) and not any(p.lower() in TEST_DIRS | {"assets", "vendor"} for p in n.split("/")[:-1])]
+    esc_rx = re.compile(r"autoescape\s*[:=]\s*(false|False)|\{\{\{[^}]|<%-|dangerouslySetInnerHTML|v-html=|\|\s*safe\b|mark_safe\(|\.html_safe\b|\{!!|\bMarkup\(")
+    unesc = [ev(f, i, "output not HTML-escaped") for f, i in grep([f for f in files if not f.is_test], esc_rx.pattern)]
+    for n in tpl_files:
+        for i, line in enumerate(read_text(root, n, 300000).split("\n")):
+            if esc_rx.search(line):
+                unesc.append({"file": n, "line": i + 1, "note": "template prints a value without escaping"})
+    if web or tpl_files or [f for f in files if f.is_client]:
+        R.set("X5", tiered(len(unesc), 2), unesc, "%d unescaped output(s)" % len(unesc))
+    else:
+        R.set("X5", "n/a", detail="no HTML output")
+
+    # X6 CSRF on cookie-session apps that serve HTML forms
+    cookie_sess = dep(man, "express-session", "cookie-session", "flask-login", "passport") or "Django" in frameworks or "Rails" in frameworks
+    html_out = bool(tpl_files) or bool(grep(srv, r"res\.render\(|render_template\(|TemplateResponse\(", limit=1))
+    if cookie_sess and html_out and write_routes:
+        cs = "Django" in frameworks or "Rails" in frameworks or grep(srv, r"csrf\(|csurf|doubleCsrf|csrfSync|lusca|CSRFProtect|CsrfViewMiddleware|protect_from_forgery|sameSite\s*:\s*[\"'](strict|lax)", re.I, limit=1)
+        R.set("X6", "pass" if cs else "fail", [] if cs else [ev(*write_routes[0], "form route on cookie sessions with no CSRF protection")])
+    else:
+        R.set("X6", "n/a", detail="no cookie-session HTML forms")
+
+    # X7 open redirects / X8 user-controlled outbound URLs
+    def from_input(f, i, arg_rx):
+        line = f.lines[i]
+        if re.search(USER_INPUT, line):
+            return True
+        m = re.search(arg_rx, line)
+        if m and m.group(1):
+            var = m.group(1)
+            for j in range(max(0, i - 8), i):
+                if re.search(r"\b%s\s*=[^=]" % re.escape(var), f.lines[j]) and re.search(USER_INPUT, f.lines[j]):
+                    return True
+        return False
+    redir = [(f, i) for f, i in grep(srv, r"\bredirect\(|redirect_to\b|RedirectResponse\(")
+             if from_input(f, i, r"redirect(?:_to)?\(?\s*(?:url\s*=\s*)?([A-Za-z_]\w*)\s*[,)]?")]
+    R.set("X7", "fail" if redir else ("pass" if web else "n/a"), [ev(f, i, "redirect target taken from the request") for f, i in redir])
+    out_rx = r"\b(needle|axios|got|request|superagent|requests|httpx|urllib\.request|http|https)\.(get|post|put|request|urlopen)\(|(?<![\w.])fetch\(|\burlopen\("
+    ssrf = [(f, i) for f, i in grep(srv, out_rx) if from_input(f, i, r"(?:\.(?:get|post|put|request|urlopen)|fetch|urlopen)\(\s*([A-Za-z_]\w*)\s*[,)]")]
+    R.set("X8", "fail" if ssrf else ("pass" if web else "n/a"), [ev(f, i, "outbound request URL built from request input") for f, i in ssrf])
+
+    # X9 catastrophic regex (nested quantifiers)
+    redos = [(f, i) for f, i in grep([f for f in files if not f.is_test], r"\((?:[^()\\]|\\.)*[+*]\)[+*{]")
+             if re.search(r"RegExp\(|re\.(compile|match|search|fullmatch|findall|sub)\(|=\s*/|\(\s*/|regexp\.|Pattern\.compile|preg_", f.lines[i])]
+    R.set("X9", "pass" if not redos else ("partial" if len(redos) == 1 else "fail"), [ev(f, i, "regex with nested quantifiers (ReDoS risk)") for f, i in redos])
 
     # ---------- Scalability only
     if web:
@@ -1154,6 +1238,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("repo")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--name", help="project name for the card (default: folder name)")
     a = ap.parse_args()
     root = os.path.abspath(a.repo)
     os.makedirs(a.out, exist_ok=True)
@@ -1165,7 +1250,7 @@ def main():
     rc2, br = git(root, "rev-parse", "--abbrev-ref", "HEAD")
     out = {
         "tool": "repo-scan", "scanner_version": VERSION,
-        "repo": os.path.basename(root.rstrip("/")),
+        "repo": a.name or os.path.basename(root.rstrip("/")),
         "commit": sha.strip() if rc == 0 else None, "branch": br.strip() if rc2 == 0 else None,
         "scanned_at": time.strftime("%Y-%m-%d %H:%M"), "scan_seconds": secs,
         "facts": facts, "checks": results,

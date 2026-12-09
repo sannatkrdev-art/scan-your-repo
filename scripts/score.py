@@ -16,7 +16,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rubric import AREAS, BY_ID, CAPS, CHECKS, CROSS, JUDGMENT_SHARE, NO_PARTIAL, VALUE, problem_title  # noqa: E402
+from rubric import AREAS, BY_ID, CAPS, CHECKS, CROSS, JUDGMENT_SHARE, NO_PARTIAL, OVERALL_CAP_BY_SECURITY, VALUE, problem_title  # noqa: E402
 
 CREDIT = "Built on gstack by Garry Tan, MIT"
 DISCLAIMER = ("This is repo-scan's reading of the code: a first check, not a security audit and "
@@ -162,6 +162,10 @@ def main():
 
     scored = [scores[k] for k, _ in AREAS if scores[k] is not None]
     overall = sum(scored) / len(scored) if scored else None
+    lo, mx = OVERALL_CAP_BY_SECURITY
+    if overall is not None and scores["security"] is not None and scores["security"] < lo and overall > mx:
+        overall = mx
+        caps_applied.append({"score": "overall", "max": mx, "because": "security is below %.0f" % lo})
     R = lambda x: None if x is None else round(x, 1)  # noqa: E731
 
     # findings
@@ -175,7 +179,7 @@ def main():
             impact *= 2
         evid = r.get("evidence") or []
         if not evid and c["kind"] == "det":
-            evid = [{"file": "whole repo", "line": 0, "note": r.get("detail") or c["title"]}]
+            evid = [{"file": "whole repo", "line": 0, "note": r.get("detail") or ""}]
         findings.append({
             "id": c["id"], "area": c["area"], "check": c["title"], "result": r["result"], "kind": c["kind"],
             "title": problem_title(c["id"], r["result"], max(1, r.get("evidence_total", len(evid))), r.get("detail", ""), evid),

@@ -104,6 +104,7 @@ def main():
         "OVERALL": "n/a" if sc is None else "%.1f" % sc,
         "OVERALL_CLASS": cls(sc),
         "VERDICT": VERDICT.get(o["overall_label"], o["overall_label"]),
+        "OVERALL_NOTE": E(caps["overall"].replace("Capped at", "Overall capped at")) if "overall" in caps else "Overall, mean of the five areas",
         "AREA_ROWS": "\n".join(row(k, o["scores"][k], caps.get(k, "")) for k in ORDER),
         "CROSS_ROWS": "\n".join(row(k, o["scores"][k], caps.get(k, "")) for k in CROSS),
         "FIXES": "\n".join(fixes),

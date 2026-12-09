@@ -15,11 +15,13 @@ The card above is from `tests/fixtures/leaky-api`, a tiny API written badly on p
   line so you can check it yourself.
 - **Scalability is read, not measured.** It names bottlenecks (queries in loops, missing indexes, work
   done inside the request). It never says "handles N users".
-- **The numbers come from a script, not from the model.** 44 fixed checks run as plain pattern
+- **The numbers come from a script, not from the model.** 50 fixed checks run as plain pattern
   matching; nine questions are answered by Claude with file:line evidence and can move a score by at
-  most 3 points. On the same commit, the scan part gives the same result every time. In our test, two
-  separate full runs on one real repo differed by 0.6 overall (up to 1.6 in one area), all from the
-  judgment part. See `references/rubric.md`.
+  most 3 points. On the same commit, the scan part gives the same result every time. Measured on one
+  real repo: two independent full runs with the first rule set differed by 0.6 overall (up to 1.6 in
+  one area, all from the judgment part); after tightening the judgment rules, two more independent runs
+  gave identical scores in every area (spread 0.0). Two runs are a small sample: expect small
+  differences on other repos. See `references/rubric.md`.
 - **Read-only.** It never edits, installs, builds or runs anything in your project, never opens `.env`
   files, and never prints secret values (only the kind of secret and where it is).
 - **You need Claude Code**, which is a paid product. The skill itself needs only Python 3 (standard
@@ -64,9 +66,9 @@ a few seconds.
 | Errors & logs | No empty catch blocks, a real logger, few print logs, error tracking (Sentry etc.), one central error handler, no stack traces sent to users. |
 | Tests & CI | Tests exist, a test command, CI that runs the tests, auth tests, a lockfile. |
 | Database & speed | No query inside a loop, indexes on looked-up columns, pagination, one connection pool, schema and migrations, parameterised SQL. "Not scored" if there is no database. |
-| Security | All security-related checks above, plus CORS, security headers, eval/shell calls, debug mode, input validation. |
+| Security | All security-related checks above, plus CORS, security headers, eval/shell calls, debug mode, unescaped template output (XSS), CSRF on cookie sessions, open redirects, user-chosen outbound URLs (SSRF), nested-quantifier regexes (ReDoS), input validation. |
 | Scalability | Database checks above, plus blocking calls in async code, in-memory state, timeouts on outbound calls, long work done inside requests. |
-| Overall | The mean of the five areas. Areas with nothing to score are left out, not counted as zero. |
+| Overall | The mean of the five areas. Areas with nothing to score are left out, not counted as zero. If Security is under 4, Overall is capped at 5.0. |
 
 8-10 strong, 6-7.9 solid base, 4-5.9 needs work, under 4 critical gaps.
 
@@ -96,7 +98,31 @@ lint, type and test tools).
   outside the repo, can be missed; a database call inside a retry loop or in code nothing calls can be
   flagged.
 - Index checks match column names, not tables.
-- The judgment part varies a little between runs (see above).
+- The judgment part can vary a little between runs (see above).
+- Commented-out code is ignored, including `/* ... */` blocks. A fix that is commented out does not count.
+
+## Tested on OWASP NodeGoat
+
+NodeGoat is a deliberately vulnerable Node app from OWASP. We scanned it (read-only, never run) and
+compared the result with the 19 weaknesses its own tutorial and source comments document. Counting
+strictly (a low score alone does not count, only a finding that names the weakness):
+
+- **Caught: 11.** Server-side JS injection via eval, NoSQL injection via `$where`, plain-text passwords,
+  autoescape turned off (XSS), insecure direct object reference (judgment step), missing security
+  headers, missing admin check on an admin page, no CSRF protection, open redirect, ReDoS regex, SSRF.
+- **Caught partly: 3.** Session cookie flags (no timeout check), session fixation (the scan saw a
+  regenerate call on signup and only gave partial; the judgment step caught the login case), the
+  hard-coded cookie secret (judgment step only; the scan treats placeholder-looking strings as fine).
+- **Missed: 5.** Log injection, weak password policy and username enumeration, output encoding in the
+  wrong context, no HTTPS and unencrypted personal data at rest, and dependencies with known
+  vulnerabilities.
+
+Five checks were added after this test, each tried on the fixtures and on a real repo for false
+positives. The misses are mostly things a code-reading scan should not claim to judge: known
+vulnerable versions need an advisory database (use `npm audit`, `pip-audit` or gstack `/cso`), HTTPS and
+encryption at rest depend on deployment, and output-encoding context needs a human or a browser test.
+Scores: overall 5.0 (capped by Security 2.9), Auth 2.9, Structure 8.7, Errors 5.3, Tests 8.5,
+Database 6.1, Scalability 7.5.
 
 ## Test it
 

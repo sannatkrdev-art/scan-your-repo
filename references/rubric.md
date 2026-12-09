@@ -21,7 +21,8 @@ This is the fixed rubric. `scripts/rubric.py` holds the same table in code and
 6. **Caps**, applied after the mean:
    - a high-confidence secret in code (known key format or private key): Security at most 4.0, Auth at most 5.0;
    - roles not checked on the server (A9 fail): Security at most 5.0;
-   - SQL built from formatted strings (D6 fail): Security at most 5.0.
+   - SQL or $where built from strings (D6 fail): Security at most 5.0;
+   - Security under 4.0: Overall at most 5.0, so a codebase cannot look healthy while security fails.
 7. Titles: a passing check shows its positive name ("Tokens expire"); a failing or partial one shows
    a problem title with the count from its evidence ("3 tokens never expire"). Both are fixed in
    `scripts/rubric.py` (`PROBLEM`).
@@ -34,11 +35,14 @@ Scalability is read from code. repo-scan never estimates users or requests per s
 
 ## Checks
 
+All scan checks ignore comment lines and `/* ... */` blocks, so a fix that is commented out does not count.
+
 ### Auth & secrets
 
 | id | check | kind | weight | tags | how it is detected and scored |
 |---|---|---|---|---|---|
 | A1 | Write routes sit behind auth | scan | 3 | sec | If POST/PUT/PATCH/DELETE routes exist: pass if any inbound auth check exists (auth dependency, guard, middleware, API-key or signature check on incoming headers); fail if none at all. Which routes are covered is judged in AJ1. N/A without write routes. |
+| A11 | Session cookies are safe | scan | 2 | sec | With express-session or cookie-session: pass if the session is regenerated at login and the cookie sets `secure` (httpOnly not switched off); partial if one is missing; fail if both. N/A without cookie sessions. |
 | A2 | Tokens expire | scan | 3 | sec | Each JWT sign/encode call (jsonwebtoken, jose, PyJWT, python-jose, golang-jwt, jjwt, php-jwt, ruby-jwt) must have expiresIn / exp / ExpiresAt within the call or the 12 lines before it. Fail if any lacks one. N/A if the repo signs no tokens. |
 | A3 | Tokens are verified, not just decoded | scan | 3 | sec | Fail on jwt.decode used as verification in Node, verify_signature False, alg none, ignoreExpiration true, verify_exp False. PyJWT decode with algorithms= counts as verified. N/A if no JWT. |
 | A4 | Refresh flow exists | scan | 1 | sec | Only when this repo signs tokens: pass if refresh-token handling exists (refreshToken, refresh_token, /refresh, rotation). |
@@ -99,7 +103,7 @@ Scalability is read from code. repo-scan never estimates users or requests per s
 | D3 | Lists are paginated | scan | 2 | scale | Unbounded list queries: find()/findAll()/findMany() with no take/limit, .all() with no limit nearby, SELECT with no WHERE or LIMIT. 0 pass, 1-2 partial, 3+ fail. |
 | D4 | Connections are reused | scan | 2 | scale | Fail if a connection, pool, engine or client is created inside a request handler; partial if raw connections are opened per call or several Prisma clients exist; pass if created once. |
 | D5 | Schema is defined in code | scan | 1 | - | Pass with models plus migrations (or SQL schema files, or Mongo schemas); partial with only one of them. |
-| D6 | SQL uses parameters | scan | 3 | sec | SQL built with template literals, concatenation, f-strings, .format, % formatting, Sprintf, queryRawUnsafe or text(f"..."). Any hit fails. |
+| D6 | Queries use parameters | scan | 3 | sec | Mongo `$where` built from strings, or SQL built with template literals, concatenation, f-strings, .format, % formatting, Sprintf, queryRawUnsafe or text(f"..."). Any hit fails. |
 | DJ1 | Right data structures | judgment | 2 | scale | Judgment. |
 | DJ2 | Multi-step writes are safe | judgment | 2 | scale | Judgment. |
 
@@ -111,6 +115,11 @@ Scalability is read from code. repo-scan never estimates users or requests per s
 | X2 | Security headers set | scan | 1 | sec | Pass with helmet/Talisman/SecurityMiddleware or framework defaults (Django, Rails, Spring Security); otherwise fail if HTML is served, partial for API-only servers. |
 | X3 | No risky eval or shell calls | scan | 2 | sec | eval, new Function, child_process, shell=True, os.system, pickle/marshal loads, unsafe yaml.load, sh -c: 0 pass, 1-2 partial, 3+ fail. |
 | X4 | Debug mode off | scan | 1 | sec | Fail if debug mode is switched on in code (DEBUG = True, app.run(debug=True), FastAPI(debug=True)). |
+| X5 | Output is HTML-escaped | scan | 2 | sec | Code and template files: autoescape off, `{{{ }}}`, `<%-`, `|safe`, `mark_safe`, `html_safe`, `{!! !!}`, `Markup(`, `dangerouslySetInnerHTML`, `v-html`. 0 pass, 1-2 partial, 3+ fail. N/A without HTML output. |
+| X6 | Forms are CSRF-protected | scan | 2 | sec | Cookie-session apps that render HTML and have write routes: pass if CSRF middleware (csurf, csrf-csrf, lusca, Flask-WTF, Django/Rails defaults) or SameSite strict/lax cookies are set in code; else fail. Otherwise n/a. |
+| X7 | No open redirects | scan | 1 | sec | Fail if a redirect target comes from request input (directly or via a variable set from it in the 8 lines before). |
+| X8 | Request input does not pick outbound URLs | scan | 2 | sec | Fail if an outbound HTTP call's URL comes from request input (directly or via a variable set from it in the 8 lines before). |
+| X9 | No catastrophic regexes | scan | 1 | sec, scale | Regex literals or compiled patterns with nested quantifiers like `(a+)+`: 0 pass, 1 partial, 2+ fail. |
 | XJ1 | Input is validated | judgment | 2 | sec | Judgment. |
 
 ### Scalability
@@ -146,7 +155,7 @@ checks, models, config and the main entry point.
 
 | id | question | pass | partial | fail |
 |---|---|---|---|---|
-| AJ1 | Do routes that change data or expose admin/user data require auth on the server? | every such route has an auth dependency/middleware, or is meant to be public (login, signup, health, signed webhook) | never (any open write route is a fail) | any write or admin route reachable without a server-side auth check |
+| AJ1 | Do routes that change data or expose admin/user data require auth on the server, and act only on the caller's own records (no user id taken from the URL or body without an ownership check)? | every such route has an auth dependency/middleware, or is meant to be public (login, signup, health, signed webhook) | never (any open write route is a fail) | any write or admin route reachable without a server-side auth check, or any route that reads/writes another user's records by an id from the request |
 | AJ2 | Is token/session handling sound? (secret from env and long, fixed algorithm, httpOnly+secure cookies or short bearer tokens, no tokens in URLs or logs) | all hold | one weak point | secret guessable, tokens in URLs/logs, or algorithm not fixed |
 | SJ1 | Are module boundaries clear? (thin handlers, logic in services, data access in one layer) | clear layers | some handlers hold logic or SQL | handlers, logic and DB code mixed throughout |
 | EJ1 | When external calls and background work fail, is it handled? (timeout set, failure logged and surfaced as a clear state, retries where safe) | every external call on the main path has a timeout and its failure is logged and surfaced | most do; some calls lack a timeout or swallow the failure | most calls lack timeouts, or failures are swallowed on the main path |

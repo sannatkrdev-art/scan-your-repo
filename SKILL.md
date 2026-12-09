@@ -108,6 +108,7 @@ Keep it short. Do not restate every finding; they are in the report.
 
 - **"Quick scan" / "no judgment"**: skip Step 4. The card says "scan checks only".
 - **Another folder**: set `REPO` to it. **Output folder**: set `OUT`.
+- **Card shows the wrong project name** (e.g. a folder called `src`): add `--name <project>` to the scan.py call.
 - **Open the card**: `open "$OUT/scorecard.html"` (macOS) or `xdg-open` (Linux).
 - **Screenshot the card**: with Chrome, `--headless --screenshot=card.png --window-size=1440,900`
   (laptop) or `--window-size=1080,1920` (phone); add `#dark` or `#light` to the file URL to force a theme.

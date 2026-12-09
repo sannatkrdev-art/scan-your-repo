@@ -30,6 +30,8 @@ CAPS = {
     "A9": [("security", 5.0)],
     "D6": [("security", 5.0)],
 }
+# Overall cannot look healthy while security is failing.
+OVERALL_CAP_BY_SECURITY = (4.0, 5.0)  # if Security < 4.0, Overall at most 5.0
 
 
 def C(id, area, kind, weight, tags, title, why, fix):
@@ -42,6 +44,9 @@ CHECKS = [
     C("A1", "auth", "det", 3, ["sec"], "Write routes sit behind auth",
       "If no route checks who is calling, anyone who finds the URL can change data or spend money.",
       "Add an auth dependency or middleware (user token, API key or signed request) to every write route."),
+    C("A11", "auth", "det", 2, ["sec"], "Session cookies are safe",
+      "A session id that is not renewed at login, or a cookie sent over plain HTTP, can be stolen or fixed by an attacker.",
+      "Call req.session.regenerate() after login and set cookie secure: true (httpOnly stays on)."),
     C("A2", "auth", "det", 3, ["sec"], "Tokens expire",
       "A token with no expiry works forever, so one leaked token is a permanent key.",
       "Set a short expiry when you sign (expiresIn / exp claim), e.g. 15 min for access tokens."),
@@ -170,9 +175,9 @@ CHECKS = [
     C("D5", "data", "det", 1, [], "Schema is defined in code",
       "Without schema files or migrations, environments drift and nobody knows the real shape.",
       "Keep models plus migrations (Alembic, Prisma, Django, Rails...) in the repo."),
-    C("D6", "data", "det", 3, ["sec"], "SQL uses parameters",
-      "Building SQL with string formatting allows SQL injection.",
-      "Use parameter placeholders or the ORM's query builder, never f-strings or concatenation."),
+    C("D6", "data", "det", 3, ["sec"], "Queries use parameters",
+      "Building SQL (or a Mongo $where) from strings lets request input rewrite the query (injection).",
+      "Use parameter placeholders or the query builder; never f-strings, concatenation or $where with input."),
     C("DJ1", "data", "judg", 2, ["scale"], "Right data structures",
       "Looping a list to find items, or unbounded arrays in records, gets slow as data grows.",
       "Use maps/sets for lookups, and move growing lists into their own table or collection."),
@@ -193,6 +198,21 @@ CHECKS = [
     C("X4", "security", "det", 1, ["sec"], "Debug mode off",
       "Debug mode in production shows stack traces and sometimes an interactive console.",
       "Read DEBUG from env and default it to off."),
+    C("X5", "security", "det", 2, ["sec"], "Output is HTML-escaped",
+      "Printing user data without escaping lets attackers run script in other users' browsers (XSS).",
+      "Keep template autoescape on; avoid triple braces, <%-, |safe, dangerouslySetInnerHTML unless the value is sanitised."),
+    C("X6", "security", "det", 2, ["sec"], "Forms are CSRF-protected",
+      "With cookie sessions, another site can submit your forms as the logged-in user.",
+      "Add CSRF tokens (csurf/csrf-csrf, Flask-WTF, framework default) or SameSite=strict cookies."),
+    C("X7", "security", "det", 1, ["sec"], "No open redirects",
+      "Redirecting to a URL taken from the request lets phishing links borrow your domain.",
+      "Redirect only to relative paths or an allow-list of hosts."),
+    C("X8", "security", "det", 2, ["sec"], "Request input does not pick outbound URLs",
+      "If the user chooses the URL your server fetches, they can reach internal services (SSRF).",
+      "Build outbound URLs from fixed hosts; validate any user part against an allow-list."),
+    C("X9", "security", "det", 1, ["sec", "scale"], "No catastrophic regexes",
+      "Regexes with nested quantifiers can take seconds per request on crafted input (ReDoS).",
+      "Rewrite the regex without nested quantifiers, or bound the input length first."),
     C("XJ1", "security", "judg", 2, ["sec"], "Input is validated",
       "Unvalidated request bodies reach the database and other services as-is.",
       "Validate every request body with a schema (Pydantic, zod, Joi, Bean Validation)."),
@@ -223,6 +243,9 @@ PROBLEM = {
     "A5": "Logout cannot revoke tokens", "A6": "Passwords not hashed safely",
     "A7": "{n} secret{s} found in code", "A8": ".env file not kept out of git",
     "A9": "Roles not checked on the server", "A10": "Login has no rate limit",
+    "A11": "Session cookie can be stolen or fixed", "X5": "{n} unescaped output{s} (XSS risk)",
+    "X6": "Forms have no CSRF protection", "X7": "{n} open redirect{s}", "X8": "{n} user-controlled outbound URL{s} (SSRF)",
+    "X9": "{n} regex{es} with nested quantifiers (ReDoS)",
     "AJ1": "Write routes open without auth", "AJ2": "Weak token handling",
     "S1": "{n} code files at the repo root", "S2": "Env vars read in {n} places",
     "S3": "Env vars not documented", "S4": "{n} files over 500 lines, largest {lines}",
@@ -238,7 +261,7 @@ PROBLEM = {
     "T6": "Dependencies not locked", "TJ1": "Tests check little real behaviour",
     "D1": "{n} database call{s} inside loops", "D2": "{n} looked-up column{s} without an index",
     "D3": "{n} list quer{ies} without a limit", "D4": "Connections opened per request",
-    "D5": "Schema or migrations missing", "D6": "SQL built from strings in {n} place{s}",
+    "D5": "Schema or migrations missing", "D6": "Query built from strings in {n} place{s}",
     "DJ1": "Slow lookups in loops", "DJ2": "Unsafe multi-step writes",
     "X1": "CORS allows any origin", "X2": "No security headers",
     "X3": "{n} risky eval or shell call{s}", "X4": "Debug mode on in code",
@@ -266,4 +289,4 @@ def problem_title(cid, result, evidence_total, detail, evidence):
             break
     if "{d}" in tpl and d.isdigit():
         d = "{:,}".format(int(d))
-    return tpl.format(n=n, s="" if n == 1 else "s", d=d, lines=lines or "?", ies="y" if n == 1 else "ies")
+    return tpl.format(n=n, s="" if n == 1 else "s", d=d, lines=lines or "?", ies="y" if n == 1 else "ies", es="" if n == 1 else "es")
