@@ -1083,7 +1083,7 @@ def scan(root):
                                 skip_to = indent_block(f, j, 400)[1]
                                 continue
                             if re.search(r"\btime\.sleep\(|\brequests\.(get|post|put|delete|patch|head|request)\(|\burllib\.request\.urlopen\(|"
-                                         r"\bsubprocess\.(run|call|check_output)\(|(?<![\w.])open\(|\.read_bytes\(|\bboto3\.", s) and not is_comment(s, "py") \
+                                         r"\bsubprocess\.(run|call|check_output)\(|(?<![\w.])open\(|\.read_bytes\(|\.(upload_file|upload_fileobj|put_object|get_object|download_file|download_fileobj)\(", s) and not is_comment(s, "py") \
                                     and not re.search(r"to_thread|run_in_executor|run_in_threadpool|aiofiles", s):
                                 block.append(ev(f, j, "blocking call inside async function"))
             elif f.lang == "js":

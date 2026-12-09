@@ -33,7 +33,8 @@ NA_TEXT = {
 
 SECRETISH = re.compile(r"(AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|sk_(live|test)_[0-9a-zA-Z]{10,}|"
                        r"xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,}|r8_[A-Za-z0-9]{20,}|hf_[A-Za-z]{20,}|"
-                       r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_.-]{10,}|[A-Za-z0-9+/_-]{32,}")
+                       r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_.-]{10,}|"
+                       r"(?<![\w/.-])(?=[A-Za-z0-9+_-]*\d)(?=[A-Za-z0-9+_-]*[A-Z])(?=[A-Za-z0-9+_-]*[a-z])[A-Za-z0-9+_-]{32,}(?![\w/.])")
 
 
 def clean(text, n=180):
@@ -70,7 +71,8 @@ def merge_judgment(checks, judg):
                     line = int(e.get("line") or 0)
                 except (TypeError, ValueError):
                     line = 0
-                evid.append({"file": clean(e["file"], 120), "line": line, "note": clean(e.get("note", ""))})
+                f = re.sub(r"\s+", " ", str(e["file"])).strip()[:160]
+                evid.append({"file": f if not SECRETISH.search(f.split("/")[-1]) else "[masked]", "line": line, "note": clean(e.get("note", ""))})
         detail = clean(a.get("why", ""), 220)
         if res not in ("pass", "partial", "fail", "n/a"):
             res, detail = "unknown", "invalid answer"
